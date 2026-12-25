@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://aciwwugklpsvffyyazyy.supabase.co; base-uri 'none'; form-action 'none'"><title>记忆库 · 登录授权</title><style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#eef1f7;color:#272d40;font:16px/1.6 system-ui,sans-serif}main{background:white;max-width:440px;width:100%;padding:32px;border-radius:20px;box-shadow:0 12px 44px #20264a12}h1{font-size:26px;margin:0}p{color:#667085}label{display:block;margin-top:16px;font-weight:600}input{display:block;width:100%;padding:12px;margin-top:5px;border:1px solid #d0d5dd;border-radius:9px;font:inherit}button{border:none;border-radius:9px;padding:12px 18px;background:#495ca8;color:white;font:inherit;cursor:pointer;width:100%;margin-top:16px}button.secondary{background:#edf0f7;color:#374151}button:disabled{opacity:.55;cursor:wait}#note{color:#a12222;white-space:pre-wrap;overflow-wrap:anywhere}#details{padding:12px;background:#f6f7fb;border-radius:10px;overflow-wrap:anywhere;white-space:pre-wrap;font-size:14px}.small{font-size:13px}[hidden]{display:none!important}</style></head>
+<body><main><h1>记忆库</h1><p id="intro">仅供已授权的账号连接记忆库。请输入你创建的记忆库账号。</p>
+<form id="login" hidden><label for="email">邮箱</label><input type="email" id="email" autocomplete="username" required><label for="password">密码</label><input type="password" id="password" autocomplete="current-password" required><button id="loginButton" type="submit">登录并查看授权请求</button></form>
+<section id="consent" hidden><h2>确认授权</h2><p>允许以下客户端使用你的记忆库 MCP。请核对客户端名称和回跳地址。</p><div id="details"></div><button id="approve">同意授权</button><button id="deny" class="secondary">拒绝</button></section>
+<p id="note" role="status"></p><p class="small">密码仅发送到你的 Supabase Auth 服务，不存放在网页或 GitHub 中。记忆内容不通过此页面展示。</p></main><script>
+'use strict';
+const base='https://aciwwugklpsvffyyazyy.supabase.co/auth/v1';
+const key="sb_publishable_-yWIWg9kenNWQVWZbem0BA_UAwRIY0Z";
+const authId=new URLSearchParams(location.search).get('authorization_id');
+const $=id=>document.getElementById(id);
+let token=null;let currentDetails=null;
+function message(t){$('note').textContent=t}
+async function request(path,options={}){
+  const headers={'apikey':key,'Accept':'application/json','Content-Type':'application/json'};
+  if(token)headers.Authorization='Bearer '+token;
+  const result=await fetch(base+path,{method:options.method||'GET',headers,body:options.body?JSON.stringify(options.body):undefined,cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+  const data=await result.json().catch(()=>({}));
+  if(!result.ok)throw new Error(data.msg||data.message||data.error_description||data.error||('请求失败：'+result.status));
+  return data;
+}
+function redirect(url){const u=new URL(url);if(u.protocol!=='https:')throw new Error('授权回跳地址不安全，已阻止。');token=null;location.replace(u.href)}
+if(!authId){$('intro').textContent='授权入口已就绪。请在 ChatGPT 添加记忆库 MCP 后从授权流程进入本页。';}
+else{$('login').hidden=false;}
+$('login').addEventListener('submit',async(event)=>{
+ event.preventDefault();$('loginButton').disabled=true;message('');
+ try{
+  const email=$('email').value.trim();const password=$('password').value;
+  const session=await request('/token?grant_type=password',{method:'POST',body:{email,password}});
+  $('password').value='';
+  if(!session.access_token)throw new Error('登录没有返回有效凭据。');
+  token=session.access_token;
+  const details=await request('/oauth/authorizations/'+encodeURIComponent(authId));
+  if(details.redirect_url&&!details.authorization_id){redirect(details.redirect_url);return;}
+  if(!details.authorization_id||!details.client)throw new Error('授权请求已失效，请在 ChatGPT 重新发起连接。');
+  currentDetails=details;
+  $('details').textContent='客户端：'+(details.client.name||details.client.id||'未知')+'\n回跳地址：'+(details.redirect_uri||'未提供')+'\n权限：'+(details.scope||'未提供');
+  $('login').hidden=true;$('consent').hidden=false;$('intro').textContent='登录成功。请确认这次连接确实是你发起的。';
+ }catch(err){token=null;message(err.message||'登录失败，请重试。');$('password').value='';}
+ finally{$('loginButton').disabled=false;}
+});
+async function decide(action){
+ if(!token||!currentDetails)return;
+ $('approve').disabled=true;$('deny').disabled=true;message('');
+ try{const data=await request('/oauth/authorizations/'+encodeURIComponent(authId)+'/consent',{method:'POST',body:{action}});if(!data.redirect_url)throw new Error('授权服务未返回回跳地址。');redirect(data.redirect_url)}
+ catch(err){message(err.message||'授权失败，请重试。');$('approve').disabled=false;$('deny').disabled=false}
+}
+$('approve').addEventListener('click',()=>decide('approve'));
+$('deny').addEventListener('click',()=>decide('deny'));
+</script></body></html>
