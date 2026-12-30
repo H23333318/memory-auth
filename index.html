@@ -20,7 +20,21 @@ async function request(path,options={}){
   if(!result.ok)throw new Error(data.msg||data.message||data.error_description||data.error||('请求失败：'+result.status));
   return data;
 }
-function redirect(url){const u=new URL(url);if(u.protocol!=='https:')throw new Error('授权回跳地址不安全，已阻止。');token=null;location.replace(u.href)}
+function isNativeLoopbackCallback(url, registered){
+ if(typeof url!=='string'||typeof registered!=='string')return false;
+ const match=/^http:\/\/127\.0\.0\.1:(\d{4,5})\/callback\/[A-Za-z0-9_-]+$/.exec(registered);
+ if(!match||Number(match[1])<1024||Number(match[1])>65535||!url.startsWith(registered+'?')||url.includes('#'))return false;
+ const query=url.slice(registered.length+1),pairs=query.split('&'),values=Object.create(null);
+ for(const pair of pairs){const i=pair.indexOf('=');if(i<1)return false;const k=pair.slice(0,i);
+ if(!['code','state','error','error_description','error_uri'].includes(k)||Object.hasOwn(values,k))return false;
+ values[k]=pair.slice(i+1)}
+ return Boolean(values.state)&&(Boolean(values.code)!==Boolean(values.error));
+}
+function redirect(url){
+ const u=new URL(url);
+ if(u.protocol!=='https:'&&!isNativeLoopbackCallback(url,currentDetails?.redirect_uri))throw new Error('授权回跳地址不安全，已阻止。');
+ token=null;location.replace(u.href)
+}
 if(!authId){$('intro').textContent='授权入口已就绪。请在 ChatGPT 添加记忆库 MCP 后从授权流程进入本页。';}
 else{$('login').hidden=false;}
 $('login').addEventListener('submit',async(event)=>{
